@@ -1,0 +1,22 @@
+[tool.ruff]
+line-length = 88
+target-version = "py312" # Update to match your Python version
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # Pyflakes (unused imports, undefined names)
+    "I",   # isort (import sorting)
+    "B",   # flake8-bugbear (likely bugs and design problems)
+    "UP",  # pyupgrade (modern Python syntax)
+    "SIM", # flake8-simplify (cleaner code constructs)
+    "PL",  # Pylint rules ported to Ruff
+]
+ignore = [
+    "PLR0913", # Too many arguments in function definition
+    "PLR2004", # Magic value used in comparison
+]
+
+[tool.pyright]
+typeCheckingMode = "standard" # Use "strict" if you want full type safety everywhere
