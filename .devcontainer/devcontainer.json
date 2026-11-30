@@ -2,7 +2,7 @@
   "name": "FreeCAD + build123d",
   "dockerComposeFile": "../../cad-stack/docker-compose.yml",
   "service": "freecad-gui",
-  "workspaceFolder": "/workspace",
+  "workspaceFolder": "/workspace/fracpoly-3d",
   "shutdownAction": "none",
   "customizations": {
     "vscode": {
