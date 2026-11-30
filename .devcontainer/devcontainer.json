@@ -4,6 +4,9 @@
   "service": "freecad-gui",
   "workspaceFolder": "/workspace/fracpoly-3d",
   "shutdownAction": "none",
+  "remoteEnv": {
+    "OCP_PORT": "3939"
+  },
   "customizations": {
     "vscode": {
       "extensions": [
