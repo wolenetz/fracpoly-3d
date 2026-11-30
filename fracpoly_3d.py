@@ -10,8 +10,14 @@ from build123d import *
 modelX = 140 # TODO make larger once proofed out with prints
 aspectRatio = 4.0/3 # apple ][ physical screen aspect ratio
 modelY = modelX / aspectRatio
-modelZ = 5
+modelZ = 3
 
+class FrameMode(StrEnum):
+    NONE = auto()          # "none"
+    RECTANGLE = auto()     # "rectangle"
+
+#frameMode = FrameMode.NONE
+frameMode = FrameMode.RECTANGLE
 frameThickness = 2.0
 
 # TODO consider non-rectangular frames such as circles, ellipses, etc.
@@ -22,7 +28,7 @@ frameThickness = 2.0
 #      renderer (just as simple line plot, or a wire-frame, etc) could be used to
 #      "preview" before the slow OCP model rendering.
 
-polyLineThicknessXY = min(1.2, frameThickness)
+polyLineThicknessXY = 0.8
 
 polySides = 12.05
 polyRadius = 150
@@ -105,11 +111,12 @@ with BuildPart() as part:
     extrude(polySk.sketch, amount=modelZ)
 
     # The frame
-    with BuildSketch(polyPlane) as frameSk:
-        with Locations((modelX / 2, modelY / 2)):
-            Rectangle(modelX, modelY)
-            Rectangle(modelX - 2 * frameThickness, modelY - 2 * frameThickness, mode=Mode.SUBTRACT)
-    extrude(frameSk.sketch, amount=modelZ)
+    if frameMode == FrameMode.RECTANGLE:
+        with BuildSketch(polyPlane) as frameSk:
+            with Locations((modelX / 2, modelY / 2)):
+                Rectangle(modelX, modelY)
+                Rectangle(modelX - 2 * frameThickness, modelY - 2 * frameThickness, mode=Mode.SUBTRACT)
+        extrude(frameSk.sketch, amount=modelZ)
 
 
 # For rapid debugging for now:
@@ -117,7 +124,7 @@ from ocp_vscode import show
 show(part)
 
 if __name__ == "__main__":
-    filebase = f"{modelX}x{modelY}x{modelZ}_{boundaryBehavior}_{frameThickness}_{polyLineThicknessXY}__p{polySides}_r{polyRadius}"
+    filebase = f"{modelX}x{modelY}x{modelZ}_b{boundaryBehavior}_f{frameMode}{frameThickness}_l{polyLineThicknessXY}__p{polySides}_r{polyRadius}"
     print(f"attempting export of {filebase}")
     #export_step(part.part, f"renders/{filebase}.step")
     export_stl(part.part, f"renders/{filebase}.stl")
