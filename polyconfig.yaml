@@ -1,0 +1,19 @@
+# Auto-generated default configuration
+name: default
+
+# Boundary type (rectangle, ellipse, ...)
+boundsMode:
+  width: 140
+  height: 105.0
+  type: rectangle
+boundaryBehavior: modwrap
+includeFrame: true
+frameThickness: 2.0
+lineThickness: 0.8
+modelHeight: 3.0
+polySides: 12.05
+polyRadius: 150
+
+# 3d model generation (OCP engine) gets very slow as number of lines increases
+maxPoints: 400
+epsilon: 0.0031415926535897933
