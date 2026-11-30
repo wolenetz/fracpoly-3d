@@ -7,7 +7,7 @@ from build123d import *
 # Basic parameters
 
 # overall outside dimensions (mm)
-modelX = 140 # TODO make larger once proofed out with prints
+modelX = 140
 aspectRatio = 4.0/3 # apple ][ physical screen aspect ratio
 modelY = modelX / aspectRatio
 modelZ = 3
@@ -19,14 +19,6 @@ class FrameMode(StrEnum):
 #frameMode = FrameMode.NONE
 frameMode = FrameMode.RECTANGLE
 frameThickness = 2.0
-
-# TODO consider non-rectangular frames such as circles, ellipses, etc.
-# TODO consider doing a version where the Z-dimension of points is also
-#      modulated (like I had long ago...)
-# TODO consider doing a version where radius is dynamic (like I had long ago...)
-# TODO consider separating the model gen from the points gen, so that a different
-#      renderer (just as simple line plot, or a wire-frame, etc) could be used to
-#      "preview" before the slow OCP model rendering.
 
 polyLineThicknessXY = 0.8
 
