@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import build123d as bd
-from ocp_vscode import show  # For rapid debugging for now
+from ocp_vscode import reset_show, show, show_object  # For rapid debugging for now
 from ruamel.yaml import YAML, CommentedMap
 
 import yaml_util
@@ -30,6 +30,10 @@ class EllipseBounds:  # TODO impl
 BoundsMode = RectangleBounds | EllipseBounds
 
 # TODO impl bounce
+# TODO clip-rect to force clip at rectangle regardless if ellipse
+# TODO clip-ellipse to force clip at ellipse regardless if rectangle
+# TODO enable clip-rect and clip-ellipse to have different bounds versus
+#      the boundsMode?
 BoundaryBehavior = Literal["clip", "modwrap", "bounce", "none"]
 
 
@@ -202,6 +206,31 @@ def traceRayInEllipse(  # noqa: PLR0915, PLR0917
     }
 
 
+def modwrap(
+    p: tuple[float, float], bounds: tuple[float, float, float, float], epsilon: float
+) -> tuple[float, float]:
+    x, y = p
+    minx, miny, maxx, maxy = bounds
+    dx = maxx - minx
+    dy = maxy - miny
+    # A bit silly, but this approximates my applesoft logic... :)
+    if dx > epsilon:
+        while x > maxx:
+            x -= dx
+        while x < minx:
+            x += dx
+    else:
+        x = min(max(minx, x), maxx)
+    if dy > epsilon:
+        while y > maxy:
+            y -= dy
+        while y < miny:
+            y += dy
+    else:
+        y = min(max(miny, y), maxy)
+    return x, y
+
+
 # Generate the points for the line segments
 def genPoints2D(cfg: PolyConfig) -> list[tuple[float, float]]:  # noqa: PLR0912, PLR0915
     match cfg.boundsMode:
@@ -222,6 +251,7 @@ def genPoints2D(cfg: PolyConfig) -> list[tuple[float, float]]:  # noqa: PLR0912,
     increment = twoPi / polySides
     polyPoints = []
     count = 0
+    oneLast = False
 
     while count < maxPoints:
         count += 1
@@ -230,15 +260,7 @@ def genPoints2D(cfg: PolyConfig) -> list[tuple[float, float]]:  # noqa: PLR0912,
         match cfg.boundsMode:
             case RectangleBounds():
                 if boundaryBehavior == "modwrap":
-                    # Silly, but this was my applesoft logic... :)
-                    while x < 0:
-                        x += modelX
-                    while x > modelX:
-                        x -= modelX
-                    while y < 0:
-                        y += modelY
-                    while y > modelY:
-                        y -= modelY
+                    x, y = modwrap((x, y), (0, 0, modelX, modelY), epsilon)
                 # TODO impl rectangular bounce
             case EllipseBounds():
                 if boundaryBehavior == "modwrap":
@@ -259,51 +281,78 @@ def genPoints2D(cfg: PolyConfig) -> list[tuple[float, float]]:  # noqa: PLR0912,
                         )
                         if clipResult["hit"]:
                             hit = clipResult["firstHitPoint"]
-                            cx = modelX / 2.0
-                            cy = modelY / 2.0
                             if hit[0] > modelX / 2.0:
                                 maxX = hit[0]
                                 minX = modelX - maxX
                             else:
                                 minX = hit[0]
                                 maxX = modelX - minX
-                            dx = maxX - minX
                             if hit[1] > modelY / 2.0:
                                 maxY = hit[1]
                                 minY = modelY - maxY
                             else:
                                 minY = hit[1]
                                 maxY = modelY - minY
-                            dy = maxY - minY
-                            if dx > epsilon:
-                                while x > maxX:
-                                    x -= dx
-                                while x < minX:
-                                    x += dx
-                            if dy > epsilon:
-                                while y > maxY:
-                                    y -= dy
-                                while y < minY:
-                                    y += dy
+                            x, y = modwrap((x, y), (minX, minY, maxX, maxY), epsilon)
                 # TODO impl ellipse bounce
 
         polyPoints.append([x, y])
+        print(f"increment {increment}, angle {angle}")
         angle += increment
         if angle > twoPi:
-            angle -= twoPi
+            angle = math.fmod(angle, twoPi)
         # if angle returns to start, stop generating before reaching maxPoints.
+        if oneLast:
+            break
         if angle < epsilon or twoPi - angle < epsilon:
             print(
                 f"Angle returned close enough to start: {angle}, "
                 "stopping point generation after one more."
             )
             # do one last point generation to get that closing line done.
-            count = maxPoints - 1
+            oneLast = True
     return polyPoints
 
 
+def fastClipFacesRectangle(
+    faces: list[bd.Face], xmin: float, ymin: float, xmax: float, ymax: float
+) -> list[bd.Face]:
+    # Create the clipping rectangle
+    clipRect = bd.Pos((xmin + xmax) / 2, (ymin + ymax) / 2) * bd.Rectangle(
+        xmax - xmin, ymax - ymin, mode=bd.Mode.PRIVATE
+    )
+    keptFaces = []
+    boundaryFaces = []
+    for f in faces:
+        bb = f.bounding_box()
+        # 1. Completely outside -> skip immediately (no CAD kernel math needed)
+        if xmin >= bb.max.X or xmax <= bb.min.X or ymin >= bb.max.Y or ymax <= bb.min.Y:
+            continue
+        # 2. Completely inside -> keep as-is without boolean overhead
+        if (
+            xmin <= bb.min.X
+            and xmax >= bb.max.X
+            and ymin <= bb.min.Y
+            and ymax >= bb.max.Y
+        ):
+            keptFaces.append(f)
+        else:
+            # 3. Straddles the boundary -> needs exact boolean clipping
+            boundaryFaces.append(f)
+    # Batch-intersect only the straddling faces
+    if boundaryFaces:
+        clipped = bd.Compound(boundaryFaces) & clipRect
+        keptFaces.extend(clipped.faces())
+    return keptFaces
+
+
 # Generate the model from the given sequence of points
-def genModel(cfg: PolyConfig, polyPoints: list[tuple[float, float]]) -> bd.Part:
+# For faster preview of just sketches, don't extrude. But extrude for 3d model.
+def genModel(  # noqa: PLR0912
+    cfg: PolyConfig,
+    polyPoints: list[tuple[float, float]],
+    showWithoutExtrudeOrPart: bool,
+) -> bd.Part | None:
     match cfg.boundsMode:
         case RectangleBounds(width, height):
             modelX, modelY = width, height
@@ -341,32 +390,57 @@ def genModel(cfg: PolyConfig, polyPoints: list[tuple[float, float]]) -> bd.Part:
 
                 faces.append(bd.make_face(seg_line.edges(), mode=bd.Mode.PRIVATE))
 
+            # modwrap, bounce and none behaviors already clip if necessary
+            # during point generation.
+            if cfg.boundaryBehavior == "clip":
+                # We could have a ton of faces. As face count increases, underlying
+                # OCP engine gets exponentially slower. So filter out undesired parts
+                # early:
+                # Don't add the face if boundary behavior clips it out fully.
+                # Clip any faces before adding.
+                # This should speed up subsequent operations.
+                # TODO: handle ellipse, etc
+                faces = fastClipFacesRectangle(faces, 0, 0, modelX, modelY)
+
             # Single batch boolean union instead of N incremental unions
             if faces:
-                bd.add(faces)
-                if cfg.boundaryBehavior != "none":
-                    # clip at boundary
-                    # TODO: handle ellipse, etc
-                    with bd.Locations((modelX / 2, modelY / 2)):
-                        bd.Rectangle(modelX, modelY, mode=bd.Mode.INTERSECT)
-        bd.extrude(polySk.sketch, amount=modelZ)
+                if showWithoutExtrudeOrPart:
+                    show_object(faces)
+                else:
+                    bd.add(faces)
+        if not showWithoutExtrudeOrPart:
+            bd.extrude(polySk.sketch, amount=modelZ)
 
         # The frame
-        # TODO: handle ellipse, etc
         if cfg.includeFrame:
             with (
                 bd.BuildSketch(polyPlane) as frameSk,
                 bd.Locations((modelX / 2, modelY / 2)),
             ):
-                bd.Rectangle(modelX, modelY)
-                bd.Rectangle(
-                    modelX - 2 * frameThickness,
-                    modelY - 2 * frameThickness,
-                    mode=bd.Mode.SUBTRACT,
-                )
-            bd.extrude(frameSk.sketch, amount=modelZ)
-    assert builder.part is not None
-    return builder.part
+                match cfg.boundsMode:
+                    case RectangleBounds():
+                        bd.Rectangle(modelX, modelY)
+                        bd.Rectangle(
+                            modelX - 2 * frameThickness,
+                            modelY - 2 * frameThickness,
+                            mode=bd.Mode.SUBTRACT,
+                        )
+                    case EllipseBounds():
+                        bd.Ellipse(modelX / 2, modelY / 2)
+                        bd.Ellipse(
+                            modelX / 2 - frameThickness,
+                            modelY / 2 - frameThickness,
+                            mode=bd.Mode.SUBTRACT,
+                        )
+            if showWithoutExtrudeOrPart:
+                show_object(frameSk.sketch)
+            else:
+                bd.extrude(frameSk.sketch, amount=modelZ)
+
+        if showWithoutExtrudeOrPart:
+            return None
+        else:
+            return builder.part
 
 
 yaml = YAML()
@@ -375,17 +449,19 @@ cfg, raw_map = load_or_create_config(config_path)
 
 polyPoints = genPoints2D(cfg)
 print(f"{len(polyPoints)} points generated")
-# for debugging:
-for p in polyPoints:
-    print(f"    {p}")
+showWithoutExtrudeOrPart = True  # Use this setting for rapid preview
+# showWithoutExtrudeOrPart = False  # Use this setting for full model generation
+if showWithoutExtrudeOrPart:
+    reset_show()
+part = genModel(cfg, polyPoints, showWithoutExtrudeOrPart)
 
-part = genModel(cfg, polyPoints)
-
-show(part)  # For rapid debugging for now...
-
-if __name__ == "__main__":
+if __name__ == "__main__" and not showWithoutExtrudeOrPart:
+    assert part is not None, "No part generated?!"
+    show(part)
     filebase = f"{cfg.name}"
     print(f"attempting export of {filebase}")
     # bd.export_step(part, f"renders/{filebase}.step")
     bd.export_stl(part, f"renders/{filebase}.stl")
     print("export complete")
+
+print("Done")

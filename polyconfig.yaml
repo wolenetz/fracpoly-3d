@@ -3,17 +3,17 @@ name: default
 
 # Boundary type (rectangle, ellipse, ...)
 boundsMode:
-  majorAxis: 140
-  minorAxis: 105.0
+  majorAxis: 150
+  minorAxis: 113
   type: ellipse
-boundaryBehavior: modwrap
+boundaryBehavior: clip
 includeFrame: true
 frameThickness: 2.0
 lineThickness: 0.8
 modelHeight: 3.0
-polySides: 12.051
-polyRadius: 150
+polySides: 2.979
+polyRadius: 73
 
 # 3d model generation (OCP engine) slows as this increases
 maxPoints: 400
-epsilon: 0.0031415926535897933
+epsilon: 0.000000001
