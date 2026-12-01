@@ -1,17 +1,23 @@
 # Google gemini coded yaml config mgmt utility per my instructions:
-from dataclasses import MISSING, fields, is_dataclass
 import types
-from typing import Any, Type, TypeVar, Union, get_args, get_origin, TYPE_CHECKING
+from dataclasses import MISSING, fields, is_dataclass
+from typing import TYPE_CHECKING, Any, TypeVar, Union, get_args, get_origin
+
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 T = TypeVar("T", bound="DataclassInstance")
 
-UNION_TYPES = (Union, getattr(types, "UnionType", Union))  # Supports both Union[A, B] and A | B
+UNION_TYPES = (
+    Union,
+    getattr(types, "UnionType", Union),
+)  # Supports both Union[A, B] and A | B
 
 
-def _resolve_target_dataclass(field_type: Any, raw_val: Any, discriminator: str = "type") -> Any:
+def _resolve_target_dataclass(
+    field_type: Any, raw_val: Any, discriminator: str = "type"
+) -> Any:
     """Resolves a single dataclass or picks the matching variant from a tagged Union."""
     if is_dataclass(field_type):
         return field_type
@@ -30,13 +36,18 @@ def _resolve_target_dataclass(field_type: Any, raw_val: Any, discriminator: str 
                     for f in fields(variant):
                         if f.name == discriminator and f.default == tag_value:
                             return variant
-            raise ValueError(f"Unknown union tag '{discriminator}: {tag_value}' for {field_type}")
+            raise ValueError(
+                f"Unknown union tag '{discriminator}: {tag_value}' for {field_type}"
+            )
 
     return None
 
 
-def load_dataclass(cls: Type[T], data: dict[str, Any] | None, discriminator: str = "type") -> T:
-    """Recursively maps a ruamel CommentedMap into nested dataclasses, supporting tagged unions."""
+def load_dataclass(  # noqa: PLR0912
+    cls: type[T], data: dict[str, Any] | None, discriminator: str = "type"
+) -> T:
+    """Recursively maps a ruamel CommentedMap into nested dataclasses,
+    supporting tagged unions."""
     if data is None:
         data = {}
 
@@ -113,7 +124,7 @@ def sync_to_map(obj: Any, raw_map: CommentedMap | None) -> CommentedMap:
                     sync_to_map(item, new_item)
                     seq.append(new_item)
 
-            del seq[len(val):]
+            del seq[len(val) :]
 
         else:
             raw_map[f.name] = val

@@ -1,6 +1,10 @@
 [tool.ruff]
 line-length = 88
-target-version = "py312" # Update to match your Python version
+target-version = "py311" # Update to match your Python version
+
+[project]
+requires-python = ">=3.11"
+
 
 [tool.ruff.lint]
 select = [
