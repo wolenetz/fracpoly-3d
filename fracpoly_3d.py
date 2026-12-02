@@ -1,10 +1,10 @@
 # create a 3D part with a fractional polygonal web
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args, get_type_hints
 
 import build123d as bd
 from ocp_vscode import reset_show, show, show_object  # For rapid debugging for now
@@ -12,46 +12,61 @@ from ruamel.yaml import YAML, CommentedMap
 
 import yaml_util
 
+# TODO impl bounce
+BoundaryBehavior = Literal["clip", "modwrap", "bounce-NOTIMPLEMENTED", "none"]
+
 
 @dataclass
 class RectangleBounds:
-    width: float = 140
-    height: float = 140 * 3.0 / 4  # nostalgia: apple ][ physical screen aspect ratio
+    width: float = 150
+    height: float = 150 * 3.0 / 4  # nostalgia: apple ][ physical screen aspect ratio
     type: Literal["rectangle"] = "rectangle"
+
+    @property
+    def xDim(self) -> float:
+        return self.width
+
+    @property
+    def yDim(self) -> float:
+        return self.height
 
 
 @dataclass
-class EllipseBounds:  # TODO impl
-    majorAxis: float = 140
-    minorAxis: float = 140 * 3.0 / 4  # nostalgia: apple ][ physical screen aspect ratio
+class EllipseBounds:
+    majorAxis: float = 150
+    minorAxis: float = 150 * 3.0 / 4  # nostalgia: apple ][ physical screen aspect ratio
     type: Literal["ellipse"] = "ellipse"
+
+    @property
+    def xDim(self) -> float:
+        return self.majorAxis
+
+    @property
+    def yDim(self) -> float:
+        return self.minorAxis
 
 
 BoundsMode = RectangleBounds | EllipseBounds
-
-# TODO impl bounce
-# TODO clip-rect to force clip at rectangle regardless if ellipse
-# TODO clip-ellipse to force clip at ellipse regardless if rectangle
-# TODO enable clip-rect and clip-ellipse to have different bounds versus
-#      the boundsMode?
-BoundaryBehavior = Literal["clip", "modwrap", "bounce", "none"]
 
 
 @dataclass
 class PolyConfig:
     name: str = "default"
     boundsMode: BoundsMode = field(default_factory=EllipseBounds)
-    boundaryBehavior: BoundaryBehavior = "modwrap"
+    boundaryBehavior: BoundaryBehavior = "clip"
+    clipBounds: BoundsMode | None = field(default_factory=RectangleBounds)
     includeFrame: bool = True
     frameThickness: float = 2.0
     lineThickness: float = 0.8
     modelHeight: float = 3.0
-    polySides: float = 400
-    polyRadius: float = 80
+    polySides: float = 1.92
+    polyRadius: float = 100
     maxPoints: int = 400
-    epsilon: float = (
-        math.pi / 1000
-    )  # tolerance for "returned to start" detection, and for boundary intersection math
+    epsilon: float = 1e-9  # tolerance for "returned to start" detection, etc
+
+    @property
+    def effectiveClipBounds(self) -> BoundsMode:
+        return self.clipBounds if self.clipBounds is not None else self.boundsMode
 
 
 def load_or_create_config(config_path: Path) -> tuple[PolyConfig, CommentedMap]:
@@ -65,12 +80,32 @@ def load_or_create_config(config_path: Path) -> tuple[PolyConfig, CommentedMap]:
 
         # Optional: Add top-level header comments to the generated file
         raw_map.yaml_set_start_comment("Auto-generated default configuration")
+
         raw_map.yaml_set_comment_before_after_key(
-            "boundsMode", before="\nBoundary type (rectangle, ellipse, ...)"
+            "boundsMode",
+            before="\nBoundary type ("
+            + ", ".join(
+                get_args(get_type_hints(cls)["type"])[0] for cls in get_args(BoundsMode)
+            )
+            + ")",
+            after="\n",
         )
+
+        raw_map.yaml_set_comment_before_after_key(
+            "boundaryBehavior", before=f"\n{', '.join(get_args(BoundaryBehavior))}"
+        )
+
+        raw_map.yaml_set_comment_before_after_key(
+            "clipBounds",
+            before="\nOptional override: applicable only for 'clip' boundaryBehavior."
+            "\nIf omitted, clips against boundsMode; otherwise clips shape/size",
+            after="\n",
+        )
+
         raw_map.yaml_set_comment_before_after_key(
             "maxPoints",
-            before="\n3d model generation (OCP engine) slows as this increases",
+            before="\nExtrusions use time and memory exponentially as this increases",
+            after="\n",
         )
 
         # 2. Write to disk
@@ -399,9 +434,80 @@ def fastClipFacesEllipse(
     return resultFaces
 
 
+PointInsideFn = Callable[[float, float], bool]
+ClipMaskFn = Callable[[float, float], bd.Face]
+
+
+def isInsideRect(xDim: float, yDim: float) -> PointInsideFn:
+    return lambda x, y: (0.0 <= x <= xDim) and (0.0 <= y <= yDim)
+
+
+def makeRectMask(xDim: float, yDim: float) -> bd.Face:
+    return (
+        bd.Rectangle(width=xDim, height=yDim, mode=bd.Mode.PRIVATE)
+        .faces()[0]
+        .move(bd.Location((xDim / 2.0, yDim / 2.0)))
+    )
+
+
+def isInsideEllipse(xDim: float, yDim: float) -> PointInsideFn:
+    def check(x: float, y: float) -> bool:
+        u = (2.0 * x / xDim) - 1.0
+        v = (2.0 * y / yDim) - 1.0
+        return (u * u + v * v) <= 1.0
+
+    return check
+
+
+def makeEllipseMask(xDim: float, yDim: float, z: float = 0.0) -> bd.Face:
+    return (
+        bd.Ellipse(x_radius=xDim / 2.0, y_radius=yDim / 2.0, mode=bd.Mode.PRIVATE)
+        .faces()[0]
+        .move(bd.Location((xDim / 2.0, yDim / 2.0, z)))
+    )
+
+
+def fastClipFaces(
+    faces: list[bd.Face],
+    xDim: float,
+    yDim: float,
+    isPointInside: PointInsideFn,
+    makeClipMask: ClipMaskFn,
+) -> list[bd.Face]:
+    """Filters and clips a list of 2D XY Faces against any convex region
+    bounded by [0, xDim] x [0, yDim].
+    """
+    resultFaces: list[bd.Face] = []
+    crossingFaces: list[bd.Face] = []
+    for f in faces:
+        bb = f.bounding_box()
+        # 1. Fast Reject: Outside [0, xDim] x [0, yDim]
+        if bb.max.X < 0.0 or xDim < bb.min.X or bb.max.Y < 0.0 or yDim < bb.min.Y:
+            continue
+        # 2. Fast Accept: All 4 bounding-box corners lie inside the convex region
+        if (
+            isPointInside(bb.min.X, bb.min.Y)
+            and isPointInside(bb.max.X, bb.min.Y)
+            and isPointInside(bb.min.X, bb.max.Y)
+            and isPointInside(bb.max.X, bb.max.Y)
+        ):
+            resultFaces.append(f)
+            continue
+        # 3. Collect boundary-crossing faces
+        crossingFaces.append(f)
+
+    if crossingFaces:
+        clipMask = makeClipMask(xDim, yDim)
+        for f in crossingFaces:
+            clipped = f & clipMask
+            if clipped:
+                resultFaces.extend(clipped.faces())
+    return resultFaces
+
+
 # Generate the model from the given sequence of points
 # For faster preview of just sketches, don't extrude. But extrude for 3d model.
-def genModel(  # noqa: PLR0912
+def genModel(  # noqa: PLR0912, PLR0915
     cfg: PolyConfig,
     polyPoints: list[tuple[float, float]],
     showWithoutExtrudeOrPart: bool,

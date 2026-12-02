@@ -1,12 +1,21 @@
 # Auto-generated default configuration
 name: default
 
-# Boundary type (rectangle, ellipse, ...)
+# Boundary type (rectangle, ellipse)
 boundsMode:
   majorAxis: 150
-  minorAxis: 113
+  minorAxis: 112.5
   type: ellipse
+
+# clip, modwrap, bounce-NOTIMPLEMENTED, none
 boundaryBehavior: clip
+
+# Optional override: applicable only for 'clip' boundaryBehavior.
+# If omitted, clips against boundsMode; otherwise clips shape/size
+clipBounds:
+  width: 150
+  height: 112.5
+  type: rectangle
 includeFrame: true
 frameThickness: 2.0
 lineThickness: 0.8
@@ -14,6 +23,6 @@ modelHeight: 3.0
 polySides: 1.92
 polyRadius: 100
 
-# 3d model generation (OCP engine) slows as this increases
+# Extrusions use time and memory exponentially as this increases
 maxPoints: 400
-epsilon: 0.000000001
+epsilon: 1e-09
