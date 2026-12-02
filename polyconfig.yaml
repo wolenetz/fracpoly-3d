@@ -7,7 +7,7 @@ boundsMode:
   height: 112.5
   type: rectangle
 
-# modwrap, bounce-NOTIMPLEMENTED, none
+# modwrap, bounce-NOTIMPLEMENTED, thruwrap-NOTIMPLEMENTED, none
 boundaryBehavior: modwrap
 
 # Optional override: If omitted or null and boundaryBehavior is not

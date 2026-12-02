@@ -12,8 +12,10 @@ from ruamel.yaml import YAML, CommentedMap
 
 import yaml_util
 
-# TODO impl bounce
-BoundaryBehavior = Literal["modwrap", "bounce-NOTIMPLEMENTED", "none"]
+# TODO impl bounce, thruwrap
+BoundaryBehavior = Literal[
+    "modwrap", "bounce-NOTIMPLEMENTED", "thruwrap-NOTIMPLEMENTED", "none"
+]
 
 
 @dataclass
@@ -402,6 +404,7 @@ def genPoints2D(cfg: PolyConfig) -> list[tuple[float, float]]:  # noqa: PLR0912,
                 if boundaryBehavior == "modwrap":
                     x, y = modwrap((x, y), (0, 0, modelX, modelY), epsilon)
                 # TODO impl rectangular bounce
+                # TODO impl rectangular thruwrap
             case EllipseBounds():
                 if boundaryBehavior == "modwrap":
                     # Find the min/max X and Y values relative to the where the line
@@ -435,6 +438,7 @@ def genPoints2D(cfg: PolyConfig) -> list[tuple[float, float]]:  # noqa: PLR0912,
                                 maxY = modelY - minY
                             x, y = modwrap((x, y), (minX, minY, maxX, maxY), epsilon)
                 # TODO impl ellipse bounce
+                # TODO impl ellipse thruwrap
 
         polyPoints.append([x, y])
         print(f"increment {increment}, angle {angle}")
