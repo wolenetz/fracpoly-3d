@@ -54,6 +54,10 @@ BoundsMode = RectangleBounds | EllipseBounds
 @dataclass
 class PolyConfig:
     name: str = "default"
+    previewOnly: bool = False
+    polySides: float = 1.925
+    polyRadius: float = 80
+    maxPoints: int = 200
     boundsMode: BoundsMode = field(default_factory=RectangleBounds)
     boundaryBehavior: BoundaryBehavior = "modwrap"
     clipBounds: BoundsMode | None = None
@@ -61,10 +65,7 @@ class PolyConfig:
     frameThickness: float = 2.0
     lineThickness: float = 0.8
     modelHeight: float = 3.0
-    polySides: float = 1.92
-    polyRadius: float = 80
-    maxPoints: int = 400
-    epsilon: float = 1e-9  # tolerance for "returned to start" detection, etc
+    epsilon: float = 1e-7
 
     @property
     def effectiveClipBounds(self) -> BoundsMode:
@@ -188,6 +189,15 @@ def load_or_create_config(config_path: Path) -> tuple[PolyConfig, CommentedMap]:
         # Optional: Add top-level header comments to the generated file
         raw_map.yaml_set_start_comment("Auto-generated default configuration")
 
+        raw_map.yaml_add_eol_comment("skip extrudes and exports", "previewOnly")
+        raw_map.yaml_add_eol_comment(
+            "Form web from polygon with this many sides", "polySides"
+        )
+        raw_map.yaml_add_eol_comment("Form web polygon with this radius", "polyRadius")
+        raw_map.yaml_set_comment_before_after_key(
+            "maxPoints",
+            before="\nExtrusions use time and memory exponentially as this increases",
+        )
         raw_map.yaml_set_comment_before_after_key(
             "boundsMode",
             before="\nBoundary type ("
@@ -197,22 +207,18 @@ def load_or_create_config(config_path: Path) -> tuple[PolyConfig, CommentedMap]:
             + ")",
             after="\n",
         )
-
         raw_map.yaml_set_comment_before_after_key(
             "boundaryBehavior", before=f"\n{', '.join(get_args(BoundaryBehavior))}"
         )
-
         raw_map.yaml_set_comment_before_after_key(
             "clipBounds",
             before="\nOptional override: If omitted or null and boundaryBehavior is not"
             "\n'none', clips using boundsMode. If included, clips specific shape/size.",
-            after="\n",
         )
-
         raw_map.yaml_set_comment_before_after_key(
-            "maxPoints",
-            before="\nExtrusions use time and memory exponentially as this increases",
-            after="\n",
+            "epsilon",
+            before="\nTolerance for 'returned to start' detection, "
+            "minimum modwrap, etc",
         )
 
         # 2. Write to disk
@@ -220,13 +226,17 @@ def load_or_create_config(config_path: Path) -> tuple[PolyConfig, CommentedMap]:
         with config_path.open("w", encoding="utf-8") as f:
             yaml.dump(raw_map, f)
 
+        print(f"Created configuration file with defaults: {config_path.name}")
+
         return default_cfg, raw_map
 
     # Load existing file
     with config_path.open("r", encoding="utf-8") as f:
         raw_map = yaml.load(f) or CommentedMap()
 
-    return yaml_util.load_dataclass(PolyConfig, raw_map), raw_map
+    cfg = yaml_util.load_dataclass(PolyConfig, raw_map)
+    print(f"Loaded {cfg.name} from {config_path.name}")
+    return cfg, raw_map
 
 
 def traceRayInEllipse(  # noqa: PLR0915, PLR0917
@@ -441,7 +451,6 @@ def genPoints2D(cfg: PolyConfig) -> list[tuple[float, float]]:  # noqa: PLR0912,
                 # TODO impl ellipse thruwrap
 
         polyPoints.append([x, y])
-        print(f"increment {increment}, angle {angle}")
         angle += increment
         if angle > twoPi:
             angle = math.fmod(angle, twoPi)
@@ -473,6 +482,7 @@ def genModel(  # noqa: PLR0912, PLR0915
         clipBoundary = ClipBoundary.fromBounds(cfg.effectiveClipBounds)
 
         # The web
+        print("Sketching web")
         with bd.BuildSketch(polyPlane) as polySk:
             # Unlike "simple" hplot drawing 2d lines between points, here we need to
             # make extrudable rectangles.
@@ -509,8 +519,10 @@ def genModel(  # noqa: PLR0912, PLR0915
                 if showWithoutExtrudeOrPart:
                     show_object(faces)
                 else:
+                    print("Adding web to builder")
                     bd.add(faces)
         if not showWithoutExtrudeOrPart:
+            print("Extruding web")
             bd.extrude(polySk.sketch, amount=modelZ)
 
         # The frame
@@ -525,10 +537,14 @@ def genModel(  # noqa: PLR0912, PLR0915
                 innerMask = clipBoundary.makeClipMask(
                     clipBoundary.xDim, clipBoundary.yDim
                 )
-                bd.add((outerMask - innerMask).faces()[0])
-            if showWithoutExtrudeOrPart:
-                show_object(frameSk.sketch)
-            else:
+                frameFace = (outerMask - innerMask).faces()[0]
+                if showWithoutExtrudeOrPart:
+                    show_object(frameFace)
+                else:
+                    print("Adding frame to builder")
+                    bd.add(frameFace)
+            if not showWithoutExtrudeOrPart:
+                print("Extruding frame")
                 bd.extrude(frameSk.sketch, amount=modelZ)
 
         if showWithoutExtrudeOrPart:
@@ -543,8 +559,7 @@ cfg, raw_map = load_or_create_config(config_path)
 
 polyPoints = genPoints2D(cfg)
 print(f"{len(polyPoints)} points generated")
-# showWithoutExtrudeOrPart = True  # Use this setting for rapid preview
-showWithoutExtrudeOrPart = False  # Use this setting for full model generation
+showWithoutExtrudeOrPart = cfg.previewOnly
 if showWithoutExtrudeOrPart:
     reset_show()
 part = genModel(cfg, polyPoints, showWithoutExtrudeOrPart)

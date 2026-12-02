@@ -1,5 +1,11 @@
 # Auto-generated default configuration
 name: default
+previewOnly: false  # skip extrudes and exports
+polySides: 1.925 # Form web from polygon with this many sides
+polyRadius: 80 # Form web polygon with this radius
+
+# Extrusions use time and memory exponentially as this increases
+maxPoints: 200
 
 # Boundary type (rectangle, ellipse)
 boundsMode:
@@ -20,9 +26,6 @@ includeFrame: true
 frameThickness: 2.0
 lineThickness: 0.8
 modelHeight: 3.0
-polySides: 1.92
-polyRadius: 80
 
-# Extrusions use time and memory exponentially as this increases
-maxPoints: 400
-epsilon: 1e-09
+# Tolerance for 'returned to start' detection, minimum modwrap, etc
+epsilon: 1e-07
