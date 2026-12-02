@@ -317,10 +317,6 @@ def genPoints2D(cfg: PolyConfig) -> list[tuple[float, float]]:  # noqa: PLR0912,
 def fastClipFacesRectangle(
     faces: list[bd.Face], xmin: float, ymin: float, xmax: float, ymax: float
 ) -> list[bd.Face]:
-    # Create the clipping rectangle
-    clipRect = bd.Pos((xmin + xmax) / 2, (ymin + ymax) / 2) * bd.Rectangle(
-        xmax - xmin, ymax - ymin, mode=bd.Mode.PRIVATE
-    )
     keptFaces = []
     boundaryFaces = []
     for f in faces:
@@ -339,11 +335,68 @@ def fastClipFacesRectangle(
         else:
             # 3. Straddles the boundary -> needs exact boolean clipping
             boundaryFaces.append(f)
-    # Batch-intersect only the straddling faces
+    # sequential intersect each boundary-crossing face. Doing them all at once hits
+    # bugs in OCCT when faces overlap or touch.
     if boundaryFaces:
-        clipped = bd.Compound(boundaryFaces) & clipRect
-        keptFaces.extend(clipped.faces())
+        clipRect = bd.Pos((xmin + xmax) / 2, (ymin + ymax) / 2) * bd.Rectangle(
+            xmax - xmin, ymax - ymin, mode=bd.Mode.PRIVATE
+        )
+        for f in boundaryFaces:
+            clipped = f & clipRect
+            if clipped:
+                keptFaces.extend(clipped.faces())
     return keptFaces
+
+
+def fastClipFacesEllipse(
+    faces: list[bd.Face],
+    majorAxis: float,
+    minorAxis: float,
+) -> list[bd.Face]:
+    """Filters and batch-clips a list of 2D XY Faces against an axis-aligned ellipse
+    spanning [0, majorAxis] x [0, minorAxis].
+    """
+
+    def isPointInsideEllipse(x: float, y: float) -> bool:
+        u = (2.0 * x / majorAxis) - 1.0
+        v = (2.0 * y / minorAxis) - 1.0
+        return (u * u + v * v) <= 1.0
+
+    resultFaces: list[bd.Face] = []
+    crossingFaces: list[bd.Face] = []
+    for f in faces:
+        bb = f.bounding_box()
+        # 1. Fast Reject: Outside the ellipse's bounding box
+        if (
+            bb.max.X < 0.0
+            or majorAxis < bb.min.X
+            or bb.max.Y < 0.0
+            or minorAxis < bb.min.Y
+        ):
+            continue
+        # 2. Fast Accept: All 4 bounding box corners are inside the convex ellipse
+        if (
+            isPointInsideEllipse(bb.min.X, bb.min.Y)
+            and isPointInsideEllipse(bb.max.X, bb.min.Y)
+            and isPointInsideEllipse(bb.min.X, bb.max.Y)
+            and isPointInsideEllipse(bb.max.X, bb.max.Y)
+        ):
+            resultFaces.append(f)
+            continue
+        # 3. Collect boundary-crossing faces for a single batched boolean op
+        crossingFaces.append(f)
+    if crossingFaces:
+        rx, ry = majorAxis / 2.0, minorAxis / 2.0
+        ellipseMask = bd.Pos(rx, ry) * bd.Ellipse(
+            x_radius=rx,
+            y_radius=ry,
+            mode=bd.Mode.PRIVATE,
+        )
+        for f in crossingFaces:
+            clipped = f & ellipseMask
+            if clipped:
+                resultFaces.extend(clipped.faces())
+    return resultFaces
 
 
 # Generate the model from the given sequence of points
@@ -399,8 +452,11 @@ def genModel(  # noqa: PLR0912
                 # Don't add the face if boundary behavior clips it out fully.
                 # Clip any faces before adding.
                 # This should speed up subsequent operations.
-                # TODO: handle ellipse, etc
-                faces = fastClipFacesRectangle(faces, 0, 0, modelX, modelY)
+                match cfg.boundsMode:
+                    case RectangleBounds():
+                        faces = fastClipFacesRectangle(faces, 0, 0, modelX, modelY)
+                    case EllipseBounds():
+                        faces = fastClipFacesEllipse(faces, modelX, modelY)
 
             # Single batch boolean union instead of N incremental unions
             if faces:
@@ -449,8 +505,8 @@ cfg, raw_map = load_or_create_config(config_path)
 
 polyPoints = genPoints2D(cfg)
 print(f"{len(polyPoints)} points generated")
-showWithoutExtrudeOrPart = True  # Use this setting for rapid preview
-# showWithoutExtrudeOrPart = False  # Use this setting for full model generation
+# showWithoutExtrudeOrPart = True  # Use this setting for rapid preview
+showWithoutExtrudeOrPart = False  # Use this setting for full model generation
 if showWithoutExtrudeOrPart:
     reset_show()
 part = genModel(cfg, polyPoints, showWithoutExtrudeOrPart)

@@ -11,8 +11,8 @@ includeFrame: true
 frameThickness: 2.0
 lineThickness: 0.8
 modelHeight: 3.0
-polySides: 2.979
-polyRadius: 73
+polySides: 1.92
+polyRadius: 100
 
 # 3d model generation (OCP engine) slows as this increases
 maxPoints: 400
