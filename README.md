@@ -22,3 +22,12 @@ Starting with a simple program that generated $N$-sided 2D polygons, I made two 
 
 This repository recreates that algorithm as a 3D-printable parametric solid model generator using `build123d`.
 
+## Examples:
+- 1.925 sides (resulting in 78 web points) "modwrap"-ed into a rectangle, then clipped and framed with ellipse:
+  
+    <img width="480" height="286" alt="OCP_vscode screenshot" src="https://github.com/user-attachments/assets/21534d95-3562-4fcf-acea-6a6472860ff2" />
+
+- 3D print of earlier prototype:
+  
+    <img width="480" height="270" alt="PLA Core One print" src="https://github.com/user-attachments/assets/ec55a1bc-28ae-4c51-9201-5b02d8396363" />
+
